@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Epoch ↔ UTC Timestamp Converter</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      display: flex; flex-direction: column; align-items: center;
+      min-height: 100vh; padding: 40px 20px;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #74ebd5, #9face6); gap: 24px;
+    }
+    h1 { color: #fff; font-size: 2rem; font-weight: 800; text-shadow: 1px 2px 8px rgba(0,0,0,0.18); }
+    .card {
+      background: rgba(255,255,255,0.82); backdrop-filter: blur(12px);
+      border-radius: 20px; padding: 28px 32px;
+      box-shadow: 0 8px 32px rgba(80,120,200,0.18);
+      width: 100%; max-width: 640px; display: flex; flex-direction: column; gap: 22px;
+    }
+
+    /* ---- Radio ---- */
+    .radio-group { display: flex; gap: 12px; }
+    .radio-group label {
+      display: flex; align-items: center; gap: 8px; padding: 8px 20px;
+      border-radius: 30px; border: 2px solid #c8d4f0; font-size: 14px; font-weight: 700;
+      color: #6678a8; cursor: pointer; transition: all 0.18s; background: #f0f4ff; user-select: none;
+    }
+    .radio-group label:has(input:checked) {
+      background: linear-gradient(135deg, #6c88d4, #74d5d5); color: #fff;
+      border-color: transparent; box-shadow: 0 2px 10px rgba(108,136,212,0.35);
+    }
+    .radio-group input[type="radio"] { display: none; }
+
+    /* ---- Datetime stepper widget ---- */
+    .dt-wrap { position: relative; }
+
+    .dt-stepper {
+      display: inline-flex; align-items: stretch;
+      background: #fff; border: 2px solid #c8d4f0; border-radius: 14px;
+      box-shadow: 0 2px 8px rgba(100,130,220,0.08);
+      overflow: visible; transition: border-color 0.18s, box-shadow 0.18s;
+    }
+    .dt-stepper:focus-within, .dt-stepper.open {
+      border-color: #6c88d4; box-shadow: 0 0 0 3px rgba(108,136,212,0.15);
+    }
+
+    /* calendar icon button */
+    .dt-icon-btn {
+      padding: 0 11px; font-size: 16px; background: #f0f4ff;
+      border: none; border-right: 2px solid #e0e8f8; border-radius: 0;
+      cursor: pointer; display: flex; align-items: center; color: #8aa0d4;
+      transition: background 0.15s; outline: none; flex-shrink: 0;
+    }
+    .dt-icon-btn:hover { background: #e0e8ff; }
+
+    /* each unit column: +, input, − */
+    .dt-unit {
+      display: flex; flex-direction: column; align-items: center;
+      padding: 0 3px;
+    }
+    .dt-unit .step-btn {
+      background: none; border: none; cursor: pointer; padding: 2px 6px;
+      font-size: 13px; color: #a0b0d8; line-height: 1; border-radius: 4px;
+      transition: color 0.12s, background 0.12s; user-select: none;
+    }
+    .dt-unit .step-btn:hover { color: #5570c0; background: #eef0fc; }
+    .dt-unit input[type="number"] {
+      border: none; outline: none; background: transparent;
+      font-family: inherit; font-size: 15px; color: #222;
+      text-align: center; padding: 2px 0; width: var(--fw, 36px);
+      -moz-appearance: textfield; appearance: textfield;
+    }
+    .dt-unit input[type="number"]::-webkit-inner-spin-button,
+    .dt-unit input[type="number"]::-webkit-outer-spin-button { display: none; }
+    .dt-unit input[type="number"]::placeholder { color: #c0c8e0; }
+    .dt-unit input[type="number"]:focus { background: #f0f4ff; border-radius: 6px; }
+
+    /* label below input */
+    .dt-unit .unit-lbl {
+      font-size: 9px; font-weight: 700; color: #b0bcd8;
+      text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 3px;
+    }
+
+    /* separators between units */
+    .dt-sep-char {
+      align-self: center; color: #c0c8e0; font-weight: 700; font-size: 16px;
+      padding: 0 1px; user-select: none; margin-top: -6px;
+    }
+    .dt-sep-line {
+      width: 1px; background: #dde4f4; align-self: stretch; margin: 6px 4px;
+    }
+
+    /* ---- Calendar popup ---- */
+    .cal-popup {
+      display: none; position: absolute; top: calc(100% + 8px); left: 0; z-index: 999;
+      background: #fff; border-radius: 16px;
+      box-shadow: 0 8px 32px rgba(80,120,200,0.22);
+      padding: 16px; min-width: 280px; border: 1.5px solid #dde4f8;
+      animation: calFadeIn 0.15s ease;
+    }
+    .cal-popup.open { display: block; }
+    @keyframes calFadeIn {
+      from { opacity: 0; transform: translateY(-6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .cal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .cal-title {
+      font-weight: 700; font-size: 15px; color: #4a5fa8; cursor: pointer;
+      padding: 4px 8px; border-radius: 8px; transition: background 0.15s;
+    }
+    .cal-title:hover { background: #f0f4ff; }
+    .cal-nav {
+      background: none; border: none; cursor: pointer; font-size: 18px; color: #8aa0d4;
+      width: 30px; height: 30px; border-radius: 8px; display: flex; align-items: center;
+      justify-content: center; transition: background 0.15s;
+    }
+    .cal-nav:hover { background: #f0f4ff; color: #4a5fa8; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+    .cal-dow { text-align: center; font-size: 11px; font-weight: 700; color: #aab; padding: 4px 0; text-transform: uppercase; }
+    .cal-day {
+      text-align: center; font-size: 13px; padding: 6px 2px; border-radius: 8px;
+      cursor: pointer; color: #334; transition: background 0.12s; user-select: none;
+    }
+    .cal-day:hover { background: #e8eeff; color: #4a5fa8; }
+    .cal-day.today { font-weight: 700; color: #6c88d4; }
+    .cal-day.selected { background: linear-gradient(135deg, #6c88d4, #74d5d5); color: #fff !important; font-weight: 700; }
+    .cal-day.other-month { color: #ccd; }
+    .cal-month-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .cal-month-cell, .cal-year-cell {
+      text-align: center; padding: 8px 4px; border-radius: 8px; cursor: pointer;
+      font-size: 13px; color: #334; transition: background 0.12s;
+    }
+    .cal-month-cell:hover, .cal-year-cell:hover { background: #e8eeff; color: #4a5fa8; }
+    .cal-month-cell.selected, .cal-year-cell.selected {
+      background: linear-gradient(135deg, #6c88d4, #74d5d5); color: #fff; font-weight: 700;
+    }
+    .cal-time {
+      display: flex; align-items: center; gap: 4px; margin-top: 12px;
+      padding-top: 12px; border-top: 1.5px solid #eef0f8; flex-wrap: wrap;
+    }
+    .cal-time label { font-size: 12px; font-weight: 700; color: #8aa0d4; margin-right: 4px; }
+    .cal-time input[type="number"] {
+      width: 44px; padding: 5px 4px; text-align: center; font-size: 14px;
+      border: 1.5px solid #c8d4f0; border-radius: 8px;
+      -moz-appearance: textfield; appearance: textfield;
+    }
+    .cal-time input[type="number"]::-webkit-inner-spin-button,
+    .cal-time input[type="number"]::-webkit-outer-spin-button { display: none; }
+    .cal-time input[type="number"]:focus { outline: none; border-color: #6c88d4; }
+    .cal-time .t-sep { font-weight: 700; color: #bbc; }
+
+    /* ---- Single mode row ---- */
+    .epoch-convert-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .epoch-input-wrap { flex: 1; min-width: 120px; }
+    .epoch-input-wrap input[type="text"] {
+      width: 100%; padding: 12px 14px; font-size: 15px;
+      border: 2px solid #c8d4f0; border-radius: 12px; background: #fff;
+      box-shadow: 0 2px 8px rgba(100,130,220,0.08); color: #222;
+      transition: border-color 0.18s, box-shadow 0.18s;
+    }
+    .epoch-input-wrap input[type="text"]:focus {
+      outline: none; border-color: #6c88d4; box-shadow: 0 0 0 3px rgba(108,136,212,0.15);
+    }
+    .epoch-input-wrap input[type="text"]::placeholder { color: #c0c8e0; }
+    .arrow-button {
+      width: 46px; height: 46px; background: linear-gradient(135deg, #6c88d4, #74d5d5);
+      border: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 3px 10px rgba(108,136,212,0.35); cursor: pointer;
+      font-size: 20px; color: #fff; flex-shrink: 0; transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .arrow-button:hover { transform: scale(1.12); box-shadow: 0 5px 16px rgba(108,136,212,0.45); }
+
+    /* ---- Range rows ---- */
+    .dt-row { display: flex; flex-direction: column; gap: 7px; }
+    .dt-row > .row-label { font-size: 12px; font-weight: 700; color: #8aa0d4; text-transform: uppercase; letter-spacing: 0.07em; }
+    .epoch-badge { font-size: 12px; color: #999; margin-top: 1px; }
+
+    /* ---- Output ---- */
+    .divider { border: none; border-top: 1.5px solid #e0e8f8; }
+    .output-section { display: flex; flex-direction: column; gap: 8px; }
+    .output-section > .row-label { font-size: 12px; font-weight: 700; color: #8aa0d4; text-transform: uppercase; letter-spacing: 0.07em; }
+    textarea#jsonOutput {
+      width: 100%; height: 96px; padding: 12px 14px; font-size: 13px;
+      font-family: 'Courier New', monospace; border: 2px solid #c8d4f0; border-radius: 12px;
+      background: #f5f8ff; color: #333; resize: vertical; box-shadow: inset 0 1px 4px rgba(0,0,0,0.05);
+    }
+    .copy-btn {
+      align-self: flex-end; padding: 7px 20px; font-size: 13px; font-weight: 700;
+      background: linear-gradient(135deg, #6c88d4, #74d5d5); border: none; border-radius: 20px;
+      cursor: pointer; color: #fff; box-shadow: 0 2px 8px rgba(108,136,212,0.25);
+      transition: transform 0.15s, box-shadow 0.15s;
+    }
+    .copy-btn:hover { transform: scale(1.05); box-shadow: 0 4px 12px rgba(108,136,212,0.4); }
+  </style>
+</head>
+<body>
+  <h1>Epoch ↔ UTC Converter</h1>
+
+  <div class="card">
+
+    <div class="radio-group">
+      <label><input type="radio" name="mode" value="single" checked onchange="switchMode()"> Single</label>
+      <label><input type="radio" name="mode" value="range"  onchange="switchMode()"> Range</label>
+    </div>
+
+    <!-- Single mode -->
+    <div id="singleMode">
+      <div class="epoch-convert-row">
+        <div class="epoch-input-wrap">
+          <input type="text" id="epochInput" placeholder="Epoch (seconds)" oninput="epochTyped()">
+        </div>
+        <button class="arrow-button" onclick="swapSingle()" title="Convert">⇅</button>
+        <div class="dt-wrap" id="wrap_s">
+          <div class="dt-stepper" id="picker_s">
+            <button type="button" class="dt-icon-btn" tabindex="-1" onclick="toggleCal('s')">📅</button>
+            <!-- YYYY -->
+            <div class="dt-unit">
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','yyyy',1)">▲</button>
+              <input type="number" id="s_yyyy" placeholder="YYYY" style="--fw:46px" oninput="autoAdvance(this,'yyyy','s','single')">
+              <span class="unit-lbl">year</span>
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','yyyy',-1)">▼</button>
+            </div>
+            <span class="dt-sep-char">/</span>
+            <!-- MM -->
+            <div class="dt-unit">
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','mm',1)">▲</button>
+              <input type="number" id="s_mm" placeholder="MM" oninput="autoAdvance(this,'mm','s','single')">
+              <span class="unit-lbl">mon</span>
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','mm',-1)">▼</button>
+            </div>
+            <span class="dt-sep-char">/</span>
+            <!-- DD -->
+            <div class="dt-unit">
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','dd',1)">▲</button>
+              <input type="number" id="s_dd" placeholder="DD" oninput="autoAdvance(this,'dd','s','single')">
+              <span class="unit-lbl">day</span>
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','dd',-1)">▼</button>
+            </div>
+            <div class="dt-sep-line"></div>
+            <!-- HH -->
+            <div class="dt-unit">
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','hh',1)">▲</button>
+              <input type="number" id="s_hh" placeholder="HH" oninput="autoAdvance(this,'hh','s','single')">
+              <span class="unit-lbl">hr</span>
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','hh',-1)">▼</button>
+            </div>
+            <span class="dt-sep-char">:</span>
+            <!-- MIN -->
+            <div class="dt-unit">
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','min',1)">▲</button>
+              <input type="number" id="s_min" placeholder="MM" oninput="autoAdvance(this,'min','s','single')">
+              <span class="unit-lbl">min</span>
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','min',-1)">▼</button>
+            </div>
+            <span class="dt-sep-char">:</span>
+            <!-- SS -->
+            <div class="dt-unit">
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','ss',1)">▲</button>
+              <input type="number" id="s_ss" placeholder="SS" oninput="autoAdvance(this,'ss','s','single')">
+              <span class="unit-lbl">sec</span>
+              <button type="button" class="step-btn" tabindex="-1" onclick="step('s','ss',-1)">▼</button>
+            </div>
+          </div>
+          <div class="cal-popup" id="cal_s"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Range mode -->
+    <div id="rangeMode" style="display:none">
+      <div style="display:flex;flex-direction:column;gap:16px">
+
+        <div class="dt-row">
+          <div class="row-label">From</div>
+          <div class="dt-wrap" id="wrap_f">
+            <div class="dt-stepper" id="picker_f">
+              <button type="button" class="dt-icon-btn" tabindex="-1" onclick="toggleCal('f')">📅</button>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','yyyy',1)">▲</button>
+                <input type="number" id="f_yyyy" placeholder="YYYY" style="--fw:46px" oninput="autoAdvance(this,'yyyy','f','range')">
+                <span class="unit-lbl">year</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','yyyy',-1)">▼</button>
+              </div>
+              <span class="dt-sep-char">/</span>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','mm',1)">▲</button>
+                <input type="number" id="f_mm" placeholder="MM" oninput="autoAdvance(this,'mm','f','range')">
+                <span class="unit-lbl">mon</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','mm',-1)">▼</button>
+              </div>
+              <span class="dt-sep-char">/</span>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','dd',1)">▲</button>
+                <input type="number" id="f_dd" placeholder="DD" oninput="autoAdvance(this,'dd','f','range')">
+                <span class="unit-lbl">day</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','dd',-1)">▼</button>
+              </div>
+              <div class="dt-sep-line"></div>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','hh',1)">▲</button>
+                <input type="number" id="f_hh" placeholder="HH" oninput="autoAdvance(this,'hh','f','range')">
+                <span class="unit-lbl">hr</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','hh',-1)">▼</button>
+              </div>
+              <span class="dt-sep-char">:</span>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','min',1)">▲</button>
+                <input type="number" id="f_min" placeholder="MM" oninput="autoAdvance(this,'min','f','range')">
+                <span class="unit-lbl">min</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','min',-1)">▼</button>
+              </div>
+              <span class="dt-sep-char">:</span>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','ss',1)">▲</button>
+                <input type="number" id="f_ss" placeholder="SS" oninput="autoAdvance(this,'ss','f','range')">
+                <span class="unit-lbl">sec</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('f','ss',-1)">▼</button>
+              </div>
+            </div>
+            <div class="cal-popup" id="cal_f"></div>
+          </div>
+          <span class="epoch-badge" id="fromEpoch"></span>
+        </div>
+
+        <div class="dt-row">
+          <div class="row-label">To</div>
+          <div class="dt-wrap" id="wrap_t">
+            <div class="dt-stepper" id="picker_t">
+              <button type="button" class="dt-icon-btn" tabindex="-1" onclick="toggleCal('t')">📅</button>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','yyyy',1)">▲</button>
+                <input type="number" id="t_yyyy" placeholder="YYYY" style="--fw:46px" oninput="autoAdvance(this,'yyyy','t','range')">
+                <span class="unit-lbl">year</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','yyyy',-1)">▼</button>
+              </div>
+              <span class="dt-sep-char">/</span>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','mm',1)">▲</button>
+                <input type="number" id="t_mm" placeholder="MM" oninput="autoAdvance(this,'mm','t','range')">
+                <span class="unit-lbl">mon</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','mm',-1)">▼</button>
+              </div>
+              <span class="dt-sep-char">/</span>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','dd',1)">▲</button>
+                <input type="number" id="t_dd" placeholder="DD" oninput="autoAdvance(this,'dd','t','range')">
+                <span class="unit-lbl">day</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','dd',-1)">▼</button>
+              </div>
+              <div class="dt-sep-line"></div>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','hh',1)">▲</button>
+                <input type="number" id="t_hh" placeholder="HH" oninput="autoAdvance(this,'hh','t','range')">
+                <span class="unit-lbl">hr</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','hh',-1)">▼</button>
+              </div>
+              <span class="dt-sep-char">:</span>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','min',1)">▲</button>
+                <input type="number" id="t_min" placeholder="MM" oninput="autoAdvance(this,'min','t','range')">
+                <span class="unit-lbl">min</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','min',-1)">▼</button>
+              </div>
+              <span class="dt-sep-char">:</span>
+              <div class="dt-unit">
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','ss',1)">▲</button>
+                <input type="number" id="t_ss" placeholder="SS" oninput="autoAdvance(this,'ss','t','range')">
+                <span class="unit-lbl">sec</span>
+                <button type="button" class="step-btn" tabindex="-1" onclick="step('t','ss',-1)">▼</button>
+              </div>
+            </div>
+            <div class="cal-popup" id="cal_t"></div>
+          </div>
+          <span class="epoch-badge" id="toEpoch"></span>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Output (range only) -->
+    <div class="output-section" id="outputSection" style="display:none">
+      <hr class="divider">
+      <div class="row-label">JSON Output</div>
+      <textarea id="jsonOutput" readonly></textarea>
+      <button class="copy-btn" onclick="copyJson()">Copy</button>
+    </div>
+
+  </div>
+
+  <script>
+    /* ============================================================
+       AUTO-ADVANCE — move focus to next field when value is complete
+    ============================================================ */
+    const UNIT_MAXLEN = { yyyy: 4, mm: 2, dd: 2, hh: 2, min: 2, ss: 2 };
+    const UNIT_NEXT   = { yyyy: 'mm', mm: 'dd', dd: 'hh', hh: 'min', min: 'ss', ss: null };
+
+    function autoAdvance(el, unit, p, mode) {
+      pickerChanged(mode);
+      if (el.value.length >= UNIT_MAXLEN[unit]) {
+        const nextUnit = UNIT_NEXT[unit];
+        if (nextUnit) {
+          const next = document.getElementById(p + '_' + nextUnit);
+          if (next) { next.focus(); next.select(); }
+        }
+      }
+    }
+
+    /* ============================================================
+       STEPPER — ▲/▼ buttons per unit, with carry/borrow rollover
+    ============================================================ */
+    const UNIT_CFG = {
+      yyyy: { min: 1970, max: 2099, wrap: false },
+      mm:   { min: 1,    max: 12,   wrap: true  },
+      dd:   { min: 1,    max: 31,   wrap: true  },   // clamped to real month days below
+      hh:   { min: 0,    max: 23,   wrap: true  },
+      min:  { min: 0,    max: 59,   wrap: true  },
+      ss:   { min: 0,    max: 59,   wrap: true  },
+    };
+
+    function step(p, unit, delta) {
+      // Get current date from fields, defaulting missing parts
+      const pad = n => String(n).padStart(2,'0');
+      const now = new Date();
+      let yyyy = parseInt(document.getElementById(p+'_yyyy').value) || now.getUTCFullYear();
+      let mm   = parseInt(document.getElementById(p+'_mm').value)   || 1;
+      let dd   = parseInt(document.getElementById(p+'_dd').value)   || 1;
+      let hh   = parseInt(document.getElementById(p+'_hh').value)   || 0;
+      let min  = parseInt(document.getElementById(p+'_min').value)  || 0;
+      let ss   = parseInt(document.getElementById(p+'_ss').value)   || 0;
+
+      // Build a UTC date and add the delta via ms offsets for clean rollover
+      const MS = { ss: 1000, min: 60000, hh: 3600000, dd: 86400000 };
+      if (unit in MS) {
+        let d = new Date(Date.UTC(yyyy, mm-1, dd, hh, min, ss));
+        d = new Date(d.getTime() + delta * MS[unit]);
+        yyyy = d.getUTCFullYear(); mm = d.getUTCMonth()+1; dd = d.getUTCDate();
+        hh   = d.getUTCHours();  min = d.getUTCMinutes(); ss = d.getUTCSeconds();
+      } else if (unit === 'mm') {
+        mm += delta;
+        if (mm < 1)  { mm = 12; yyyy--; }
+        if (mm > 12) { mm = 1;  yyyy++; }
+        // clamp day to new month's max
+        const maxDay = new Date(Date.UTC(yyyy, mm, 0)).getUTCDate();
+        if (dd > maxDay) dd = maxDay;
+      } else if (unit === 'yyyy') {
+        yyyy = Math.max(1970, Math.min(2099, yyyy + delta));
+        const maxDay = new Date(Date.UTC(yyyy, mm, 0)).getUTCDate();
+        if (dd > maxDay) dd = maxDay;
+      }
+
+      document.getElementById(p+'_yyyy').value = yyyy;
+      document.getElementById(p+'_mm').value   = pad(mm);
+      document.getElementById(p+'_dd').value   = pad(dd);
+      document.getElementById(p+'_hh').value   = pad(hh);
+      document.getElementById(p+'_min').value  = pad(min);
+      document.getElementById(p+'_ss').value   = pad(ss);
+
+      triggerChange(p);
+    }
+
+    /* ============================================================
+       CALENDAR STATE
+    ============================================================ */
+    const calState = {};
+    let openCal = null;
+
+    function getState(p) {
+      if (!calState[p]) {
+        const now = new Date();
+        calState[p] = { view: 'days', year: now.getUTCFullYear(), month: now.getUTCMonth(),
+                        selectedYear: null, selectedMonth: null, selectedDay: null };
+      }
+      return calState[p];
+    }
+
+    function toggleCal(p) {
+      const popup  = document.getElementById('cal_' + p);
+      const picker = document.getElementById('picker_' + p);
+      if (openCal && openCal !== p) closeCal(openCal);
+      if (popup.classList.contains('open')) { closeCal(p); return; }
+      const yyyy = parseInt(document.getElementById(p+'_yyyy').value);
+      const mm   = parseInt(document.getElementById(p+'_mm').value);
+      const dd   = parseInt(document.getElementById(p+'_dd').value);
+      const st   = getState(p);
+      if (!isNaN(yyyy)) st.year  = yyyy;
+      if (!isNaN(mm))   st.month = mm - 1;
+      if (!isNaN(yyyy) && !isNaN(mm) && !isNaN(dd))
+        { st.selectedYear = yyyy; st.selectedMonth = mm-1; st.selectedDay = dd; }
+      st.view = 'days';
+      renderCal(p);
+      popup.classList.add('open');
+      picker.classList.add('open');
+      openCal = p;
+    }
+
+    function closeCal(p) {
+      document.getElementById('cal_'+p).classList.remove('open');
+      document.getElementById('picker_'+p).classList.remove('open');
+      if (openCal === p) openCal = null;
+    }
+
+    document.addEventListener('click', e => {
+      if (!openCal) return;
+      const wrap = document.getElementById('wrap_' + openCal);
+      if (wrap && !wrap.contains(e.target)) closeCal(openCal);
+    });
+
+    /* ============================================================
+       RENDER CALENDAR
+    ============================================================ */
+    const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const MONTHS_FULL  = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const DAYS         = ['Su','Mo','Tu','We','Th','Fr','Sa'];
+
+    function renderCal(p) {
+      const st = getState(p);
+      const el = document.getElementById('cal_' + p);
+      if (st.view === 'days')   el.innerHTML = renderDays(p, st);
+      if (st.view === 'months') el.innerHTML = renderMonths(p, st);
+      if (st.view === 'years')  el.innerHTML = renderYears(p, st);
+    }
+
+    function renderDays(p, st) {
+      const todayUTC = new Date();
+      const tY = todayUTC.getUTCFullYear(), tM = todayUTC.getUTCMonth(), tD = todayUTC.getUTCDate();
+      const firstDay    = new Date(Date.UTC(st.year, st.month, 1)).getUTCDay();
+      const daysInMonth = new Date(Date.UTC(st.year, st.month+1, 0)).getUTCDate();
+      const daysInPrev  = new Date(Date.UTC(st.year, st.month, 0)).getUTCDate();
+
+      let html = `<div class="cal-header">
+        <button class="cal-nav" onclick="calNavMonth('${p}',-1)">&#8249;</button>
+        <span class="cal-title" onclick="calSetView('${p}','months')">${MONTHS_FULL[st.month]} ${st.year}</span>
+        <button class="cal-nav" onclick="calNavMonth('${p}',1)">&#8250;</button>
+      </div><div class="cal-grid">`;
+      DAYS.forEach(d => html += `<div class="cal-dow">${d}</div>`);
+      for (let i = 0; i < firstDay; i++) html += `<div class="cal-day other-month">${daysInPrev-firstDay+1+i}</div>`;
+      for (let d = 1; d <= daysInMonth; d++) {
+        const isTod = st.year===tY && st.month===tM && d===tD;
+        const isSel = st.selectedYear===st.year && st.selectedMonth===st.month && st.selectedDay===d;
+        html += `<div class="cal-day${isTod?' today':''}${isSel?' selected':''}" onclick="calSelectDay('${p}',${d})">${d}</div>`;
+      }
+      const rem = 42 - firstDay - daysInMonth;
+      for (let d = 1; d <= rem; d++) html += `<div class="cal-day other-month">${d}</div>`;
+      html += `</div>` + renderTimeSection(p);
+      return html;
+    }
+
+    function renderMonths(p, st) {
+      let html = `<div class="cal-header">
+        <button class="cal-nav" onclick="calNavYear('${p}',-1)">&#8249;</button>
+        <span class="cal-title" onclick="calSetView('${p}','years')">${st.year}</span>
+        <button class="cal-nav" onclick="calNavYear('${p}',1)">&#8250;</button>
+      </div><div class="cal-month-grid">`;
+      MONTHS_SHORT.forEach((m,i) => {
+        const sel = st.selectedYear===st.year && st.selectedMonth===i ? ' selected':'';
+        html += `<div class="cal-month-cell${sel}" onclick="calSelectMonth('${p}',${i})">${m}</div>`;
+      });
+      return html + `</div>`;
+    }
+
+    function renderYears(p, st) {
+      const base = Math.floor(st.year/12)*12;
+      let html = `<div class="cal-header">
+        <button class="cal-nav" onclick="calNavYears('${p}',-12)">&#8249;</button>
+        <span class="cal-title">${base}–${base+11}</span>
+        <button class="cal-nav" onclick="calNavYears('${p}',12)">&#8250;</button>
+      </div><div class="cal-month-grid">`;
+      for (let y = base; y < base+12; y++) {
+        const sel = st.selectedYear===y ? ' selected':'';
+        html += `<div class="cal-year-cell${sel}" onclick="calSelectYear('${p}',${y})">${y}</div>`;
+      }
+      return html + `</div>`;
+    }
+
+    function renderTimeSection(p) {
+      const hh  = document.getElementById(p+'_hh').value  || '00';
+      const min = document.getElementById(p+'_min').value || '00';
+      const ss  = document.getElementById(p+'_ss').value  || '00';
+      return `<div class="cal-time">
+        <label>UTC</label>
+        <input type="number" id="ct_${p}_hh"  value="${hh}"  min="0" max="23" oninput="calTimeChanged('${p}')">
+        <span class="t-sep">:</span>
+        <input type="number" id="ct_${p}_min" value="${min}" min="0" max="59" oninput="calTimeChanged('${p}')">
+        <span class="t-sep">:</span>
+        <input type="number" id="ct_${p}_ss"  value="${ss}"  min="0" max="59" oninput="calTimeChanged('${p}')">
+      </div>`;
+    }
+
+    function calNavMonth(p, d) {
+      const st = getState(p); st.month += d;
+      if (st.month<0)  { st.month=11; st.year--; }
+      if (st.month>11) { st.month=0;  st.year++; }
+      renderCal(p);
+    }
+    function calNavYear(p, d)  { getState(p).year += d; renderCal(p); }
+    function calNavYears(p, d) { getState(p).year += d; renderCal(p); }
+    function calSetView(p, v)  { getState(p).view = v;  renderCal(p); }
+
+    function calSelectYear(p, y) {
+      const st = getState(p); st.year = y; st.view = 'months';
+      if (st.selectedYear) st.selectedYear = y; renderCal(p);
+    }
+    function calSelectMonth(p, m) {
+      const st = getState(p); st.month = m; st.view = 'days';
+      if (st.selectedMonth !== null) st.selectedMonth = m; renderCal(p);
+    }
+    function calSelectDay(p, d) {
+      const st = getState(p);
+      st.selectedYear = st.year; st.selectedMonth = st.month; st.selectedDay = d;
+      const hh  = parseInt(document.getElementById('ct_'+p+'_hh').value)  || 0;
+      const min = parseInt(document.getElementById('ct_'+p+'_min').value) || 0;
+      const ss  = parseInt(document.getElementById('ct_'+p+'_ss').value)  || 0;
+      fillPickerFields(p, new Date(Date.UTC(st.year, st.month, d, hh, min, ss)));
+      renderCal(p); triggerChange(p); closeCal(p);
+    }
+    function calTimeChanged(p) {
+      const st = getState(p); if (st.selectedDay == null) return;
+      const hh  = parseInt(document.getElementById('ct_'+p+'_hh').value)  || 0;
+      const min = parseInt(document.getElementById('ct_'+p+'_min').value) || 0;
+      const ss  = parseInt(document.getElementById('ct_'+p+'_ss').value)  || 0;
+      fillPickerFields(p, new Date(Date.UTC(st.selectedYear, st.selectedMonth, st.selectedDay, hh, min, ss)));
+      triggerChange(p);
+    }
+
+    /* ============================================================
+       PICKER HELPERS
+    ============================================================ */
+    function fillPickerFields(p, d) {
+      const pad = n => String(n).padStart(2,'0');
+      document.getElementById(p+'_yyyy').value = d.getUTCFullYear();
+      document.getElementById(p+'_mm').value   = pad(d.getUTCMonth()+1);
+      document.getElementById(p+'_dd').value   = pad(d.getUTCDate());
+      document.getElementById(p+'_hh').value   = pad(d.getUTCHours());
+      document.getElementById(p+'_min').value  = pad(d.getUTCMinutes());
+      document.getElementById(p+'_ss').value   = pad(d.getUTCSeconds());
+    }
+
+    function readPickerFields(p) {
+      const yyyy = parseInt(document.getElementById(p+'_yyyy').value);
+      const mm   = parseInt(document.getElementById(p+'_mm').value);
+      const dd   = parseInt(document.getElementById(p+'_dd').value);
+      const hh   = parseInt(document.getElementById(p+'_hh').value)  || 0;
+      const min  = parseInt(document.getElementById(p+'_min').value) || 0;
+      const ss   = parseInt(document.getElementById(p+'_ss').value)  || 0;
+      if (isNaN(yyyy)||isNaN(mm)||isNaN(dd)) return null;
+      return new Date(Date.UTC(yyyy, mm-1, dd, hh, min, ss));
+    }
+
+    function clearPickerFields(p) {
+      ['yyyy','mm','dd','hh','min','ss'].forEach(f => document.getElementById(p+'_'+f).value = '');
+    }
+
+    function triggerChange(p) {
+      if (p === 's') pickerChanged('single'); else pickerChanged('range');
+    }
+
+    /* ============================================================
+       MODE SWITCH
+    ============================================================ */
+    function switchMode() {
+      if (openCal) closeCal(openCal);
+      const mode = document.querySelector('input[name="mode"]:checked').value;
+      if (mode === 'range') {
+        const d = readPickerFields('s');
+        if (d) fillPickerFields('f', d);
+      }
+      document.getElementById('singleMode').style.display    = mode==='single' ? '' : 'none';
+      document.getElementById('rangeMode').style.display     = mode==='range'  ? '' : 'none';
+      document.getElementById('outputSection').style.display = mode==='range'  ? 'flex' : 'none';
+      if (mode==='range') pickerChanged('range');
+    }
+
+    /* ============================================================
+       SINGLE MODE
+    ============================================================ */
+    function epochTyped() {
+      const v = document.getElementById('epochInput').value.trim();
+      if (!v) { clearPickerFields('s'); return; }
+      const d = new Date(parseInt(v,10)*1000);
+      if (!isNaN(d)) fillPickerFields('s', d);
+    }
+
+    function swapSingle() {
+      const epoch = document.getElementById('epochInput').value.trim();
+      const d = readPickerFields('s');
+      if (epoch && !d) { epochTyped(); return; }
+      if (d && !epoch) { document.getElementById('epochInput').value = Math.floor(d.getTime()/1000); return; }
+      alert('Fill in either the epoch or the date/time fields, then click ⇅.');
+    }
+
+    function pickerChanged(mode) {
+      if (mode === 'single') {
+        const d = readPickerFields('s');
+        document.getElementById('epochInput').value = d ? Math.floor(d.getTime()/1000) : '';
+      } else {
+        updateRangeOutput();
+      }
+    }
+
+    /* ============================================================
+       RANGE MODE
+    ============================================================ */
+    function updateRangeOutput() {
+      const df = readPickerFields('f'), dt = readPickerFields('t');
+      const fe = df ? Math.floor(df.getTime()/1000) : null;
+      const te = dt ? Math.floor(dt.getTime()/1000) : null;
+      document.getElementById('fromEpoch').textContent = fe!=null ? `Epoch: ${fe}` : '';
+      document.getElementById('toEpoch').textContent   = te!=null ? `Epoch: ${te}` : '';
+      document.getElementById('jsonOutput').value =
+        (fe!=null && te!=null) ? JSON.stringify({end_date:te, start_date:fe}, null, 4) : '';
+    }
+
+    /* ============================================================
+       COPY
+    ============================================================ */
+    function copyJson() {
+      const text = document.getElementById('jsonOutput').value;
+      if (!text) return;
+      navigator.clipboard.writeText(text).then(() => {
+        const btn = document.querySelector('.copy-btn');
+        btn.textContent = 'Copied!';
+        setTimeout(() => btn.textContent = 'Copy', 1500);
+      });
+    }
+  </script>
+</body>
+</html>
